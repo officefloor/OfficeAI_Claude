@@ -1,0 +1,226 @@
+"""Tests the agent's events and its limits."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+
+from officeai_claude.agent import (
+    ClaudeAgent,
+    describe_tool,
+    plain_error,
+    plain_result_error,
+    tool_path,
+)
+from officeai_claude.auth import Auth
+from officeai_claude.events import EventBus
+from officeai_claude.questions import QuestionRegistry
+
+
+def make_agent(settings):
+    events = EventBus()
+    questions = QuestionRegistry(events)
+    results: list[bool] = []
+    agent = ClaudeAgent(
+        settings,
+        Auth(settings),
+        "default",
+        settings.work / "default",
+        events,
+        questions,
+        lambda: results.append(True),
+    )
+    return agent, events, questions, results
+
+
+def test_turns_claude_output_into_events(make_settings):
+    settings = make_settings()
+    agent, events, _, results = make_agent(settings)
+
+    agent._handle(
+        AssistantMessage(
+            content=[
+                TextBlock("I will check the application."),
+                ToolUseBlock("tool-1", "mcp__officebuild__check", {}),
+            ],
+            model="claude-opus-5-5",
+        )
+    )
+    agent._handle(
+        ResultMessage(
+            subtype="success",
+            duration_ms=1,
+            duration_api_ms=1,
+            is_error=False,
+            num_turns=1,
+            session_id="session",
+            result="The application is checked.",
+        )
+    )
+
+    _, history = events.subscribe()
+    assert [event.name for event in history] == ["message", "tool", "done"]
+    assert history[0].data == {"text": "I will check the application."}
+    assert history[1].data == {"name": "check", "state": "started"}
+    assert history[2].data == {"text": "The application is checked."}
+    assert results == [True]
+
+
+def test_failed_turn_is_plain_words(make_settings):
+    settings = make_settings()
+    agent, events, _, results = make_agent(settings)
+
+    agent._handle(
+        ResultMessage(
+            subtype="error_during_execution",
+            duration_ms=1,
+            duration_api_ms=1,
+            is_error=True,
+            num_turns=1,
+            session_id="session",
+            api_error_status=500,
+        )
+    )
+
+    _, history = events.subscribe()
+    assert [event.name for event in history] == ["error"]
+    assert "problem" in history[0].data["message"]
+    assert results == [True]
+
+
+def test_keeps_the_agent_inside_the_application(make_settings):
+    settings = make_settings()
+    agent, _, _, _ = make_agent(settings)
+    folder = settings.work / "default"
+    folder.mkdir(parents=True)
+
+    inside = asyncio.run(agent._can_use_tool("Write", {"file_path": str(folder / "page.tsx")}, None))
+    outside = asyncio.run(agent._can_use_tool("Write", {"file_path": "/etc/passwd"}, None))
+    read_outside = asyncio.run(agent._can_use_tool("Read", {"file_path": "/etc/passwd"}, None))
+
+    assert inside.behavior == "allow"
+    assert outside.behavior == "deny"
+    assert read_outside.behavior == "deny"
+
+
+def test_blocks_deploying(make_settings):
+    settings = make_settings()
+    agent, _, _, _ = make_agent(settings)
+
+    deploy = asyncio.run(agent._can_use_tool("mcp__officebuild__deploy", {}, None))
+    destroy = asyncio.run(agent._can_use_tool("mcp__officebuild__destroy", {}, None))
+    add_user = asyncio.run(agent._can_use_tool("mcp__officebuild__add_user", {}, None))
+    build = asyncio.run(agent._can_use_tool("mcp__officebuild__build", {}, None))
+
+    assert deploy.behavior == "deny"
+    assert destroy.behavior == "deny"
+    assert add_user.behavior == "deny"
+    assert build.behavior == "allow"
+
+
+@pytest.mark.anyio
+async def test_hook_resolves_links_out_of_the_application(make_settings):
+    settings = make_settings()
+    agent, _, _, _ = make_agent(settings)
+    folder = settings.work / "default"
+    folder.mkdir(parents=True)
+    secret = settings.home / "secret.txt"
+    secret.write_text("secret", encoding="utf-8")
+    link = folder / "link"
+    link.symlink_to(secret)
+
+    def hook_input(path: str) -> dict:
+        return {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Read",
+            "tool_input": {"file_path": path},
+        }
+
+    inside = await agent._limit_to_application(hook_input(str(folder / "page.tsx")), None, None)
+    outside = await agent._limit_to_application(hook_input("/etc/passwd"), None, None)
+    through_link = await agent._limit_to_application(hook_input(str(link)), None, None)
+    deploy = await agent._limit_to_application(
+        {"hook_event_name": "PreToolUse", "tool_name": "mcp__officebuild__deploy", "tool_input": {}},
+        None,
+        None,
+    )
+    glob = await agent._limit_to_application(
+        {"hook_event_name": "PreToolUse", "tool_name": "Glob", "tool_input": {"pattern": "../*"}},
+        None,
+        None,
+    )
+    secret = await agent._limit_to_application(hook_input(str(folder / ".env")), None, None)
+
+    assert inside == {}
+    assert outside["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert through_link["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert deploy["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert glob["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert secret["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.anyio
+async def test_asks_the_person_and_returns_the_answer(make_settings):
+    settings = make_settings()
+    agent, events, questions, _ = make_agent(settings)
+    listener, _ = events.subscribe()
+
+    task = asyncio.create_task(
+        agent._can_use_tool(
+            "AskUserQuestion",
+            {
+                "questions": [
+                    {
+                        "question": "Which colour?",
+                        "header": "Colour",
+                        "options": [{"label": "Blue", "description": "Blue"}, {"label": "Green", "description": "Green"}],
+                        "multiSelect": False,
+                    }
+                ]
+            },
+            None,
+        )
+    )
+
+    question = await asyncio.wait_for(listener.get(), 1)
+    assert question.name == "question"
+    assert question.data["text"] == "Which colour?"
+    assert question.data["options"] == ["Blue", "Green"]
+    assert questions.answer(question.data["id"], "Blue")
+    result = await task
+
+    assert result.behavior == "allow"
+    assert result.updated_input["answers"] == {"Which colour?": "Blue"}
+
+
+def test_describes_tools_in_plain_words():
+    assert "change /work/default/page.tsx" in describe_tool("Write", {"file_path": "/work/default/page.tsx"})
+    assert tool_path("Read", {"file_path": "/a"}) == "/a"
+    assert tool_path("Glob", {}) is None
+    assert tool_path("Build", {}) is None
+    assert "busy" in plain_error("rate_limit", "Claude")
+
+
+def test_result_errors_are_plain_words():
+    unauthorised = ResultMessage(
+        subtype="error_during_execution",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=True,
+        num_turns=1,
+        session_id="session",
+        api_error_status=401,
+    )
+    too_many = ResultMessage(
+        subtype="error_max_turns",
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=True,
+        num_turns=1,
+        session_id="session",
+    )
+
+    assert "sign in" in plain_result_error(unauthorised, "Claude")
+    assert "many steps" in plain_result_error(too_many, "Claude")

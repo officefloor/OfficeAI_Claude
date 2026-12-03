@@ -1,0 +1,70 @@
+# OfficeAI_Claude
+
+Claude as OfficeAssistant's AI, in its own Docker image.
+It runs Claude through Anthropic's Claude Agent SDK, in Python.
+The image is `ghcr.io/officefloor/officeai-claude`.
+
+Public repository: https://github.com/officefloor/OfficeAI_Claude. Licence: Apache 2.0.
+
+## Read first
+
+* [OfficeAssistant's architecture](https://github.com/officefloor/OfficeAssistant/blob/main/docs/architecture.md), locally `~/OfficeAssistant/docs/architecture.md`. This is the one place the architecture of the system is described.
+* [OfficeAssistant's AI interface](https://github.com/officefloor/OfficeAssistant/blob/main/docs/ai-interface.md), locally `~/OfficeAssistant/docs/ai-interface.md`. Every AI image implements it.
+* OfficeBuild's [CLAUDE.md](https://github.com/officefloor/OfficeBuild/blob/main/CLAUDE.md), locally `~/OfficeBuild/CLAUDE.md`. It provides the MCP server and the tools that build the applications.
+
+## Where this fits
+
+| Layer | Repository | Holds |
+| --- | --- | --- |
+| Assistant | `~/OfficeAssistant` | The web interface, OfficeBuild's MCP server and command line tools, and the browser |
+| AI | `~/OfficeAI_Claude`, this repository | Claude, its own browser, and the agent interface |
+| Bootstrap | `~/OfficeBootstrap` | Starts both containers from its configuration |
+
+OfficeAssistant contains OfficeBuild's MCP server in its image.
+This image reaches it over the Docker network at `OFFICEBUILD_MCP_URL`.
+This image has no MCP server of its own.
+
+## What it is made of
+
+* Python 3.12, FastAPI and uvicorn serve the agent interface on port 8080, on the Docker network only.
+* The Claude Agent SDK runs Claude Code. The SDK bundles the Claude Code program.
+* Chromium and xpra show the AI's own browser on the person's screen. The image has its own xpra server, published as `127.0.0.1:14501`.
+* The AI's home is `~/.officefloor/ai/claude/home`, mounted at `/home/assistant`. It holds the sign in, settings and browser profile.
+* `/work` is mounted from `~/.officefloor/dev`, shared with OfficeAssistant. It holds the applications.
+* The agent has only the file tools, OfficeBuild's MCP tools and `AskUserQuestion`. It has no shell, web or subagent tools. Deploy, destroy and add users are denied. It may read and change only the application's own folder.
+* A pre-tool check resolves every file path, so a link cannot leave the application. Common secret files, such as `.env`, keys and credentials, are refused.
+* The API takes JSON requests, and the sign in posts check where they came from, so another web site the AI's browser visits cannot call them.
+
+## Signing in
+
+* `api_key` is the production mode. OfficeAssistant's Sign in button opens the API key page in the AI's browser. The person pastes an Anthropic API key. The key is kept in the AI home with permissions `600`, never shown to the model and never logged.
+* `account` is the development mode. OfficeAssistant's Sign in button starts Claude Code's account sign in. The AI's browser opens Anthropic's page. The sign in is kept by Claude Code in the AI home.
+* OfficeAssistant shows Claude's name and picture and the sign in state, with one sign in button. The button calls `POST /api/signin`, and this image opens its login browser. No window opens before that. OfficeAssistant never opens or proxies the sign in page, and never handles the credentials.
+* The model is not shown on OfficeAssistant's main page. When signed in, Claude's picture sits in the top bar. Clicking it shows the model and lets the person choose another, through `POST /api/model`. This image keeps the choice in the AI home.
+* Anthropic does not allow third party products to offer claude.ai login or rate limits without prior approval. The account mode is for development until approval is given. Production uses the API key mode.
+
+## Rules
+
+The rules of OfficeCloud apply here too: see `~/OfficeCloud/CLAUDE.md`. In particular:
+
+* Secrets never appear in logs, error messages, `toString` output, code or repositories.
+* The API key and the Claude Code sign in are the only secrets, and both stay in the AI home. Never copy them to a log or a message.
+* All dependencies must be Apache 2.0 compatible. No telemetry. The Agent SDK, Claude Code program and Anthropic API are the provider's own, under Anthropic's terms.
+* The same writing style for documents and replies: short sentences, no dashes in prose, plain words.
+* Python, 4 spaces, type hints, and a short docstring on each module. Match the surrounding style.
+
+## Building
+
+* `./build-image.sh` builds `ghcr.io/officefloor/officeai-claude:local`.
+* `./run-image.sh` runs it with OfficeAssistant's Docker network, the AI home and `/work`. OfficeAssistant must be running, as it contains OfficeBuild's MCP server.
+* `~/OfficeBootstrap/try.sh --local` starts both through OfficeBootstrap, once this image is built.
+* Tests: `python3 -m venv .venv`, `.venv/bin/pip install -r requirements-dev.txt`, `.venv/bin/python -m pytest`. They use a stand in agent, so they need no Anthropic account.
+* CI is `.github/workflows/image.yml`. Pushes to `main` publish `edge`. Only a tag `v*` publishes `latest`.
+* Commit directly to `main`, only when asked.
+
+## Status
+
+The image implements interface version 1, with both sign in modes, its own browser and xpra display, its own home folder, and an agent limited to the application's files and OfficeBuild's build tools.
+It supplies Claude's friendly name, picture and model list, and keeps the person's chosen model in its home folder.
+The first version works on the first application, `default`.
+Next: OfficeAssistant's sessions and sign in page wired to this interface, publishing the first image, and the AI container entry in OfficeBootstrap's published configuration.

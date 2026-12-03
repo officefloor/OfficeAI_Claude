@@ -1,0 +1,51 @@
+#!/bin/sh
+# Opens a page in the AI's browser, on the xpra display.
+#
+# Claude Code calls this to show the account sign in page. The profile is in
+# the AI's own home folder, so sign ins survive a new image. Pages of the AI
+# itself open as an app window, without an address bar. Other pages, such as
+# a sign in page, open as a normal browser window.
+
+set -eu
+
+URL="${1:-http://127.0.0.1:8080/}"
+PROFILE="$HOME/.config/officeai/browser"
+
+# A container removed without Chromium stopping leaves its lock in the profile,
+# which stops the browser opening in the next container.
+mkdir -p "$PROFILE"
+rm -f "$PROFILE/SingletonLock" "$PROFILE/SingletonCookie" "$PROFILE/SingletonSocket"
+
+export DISPLAY=:100
+
+case "$URL" in
+	http://127.0.0.1:8080/*|http://localhost:8080/*)
+		exec chromium \
+			--no-sandbox \
+			--test-type \
+			--disable-dev-shm-usage \
+			--disable-gpu \
+			--no-first-run \
+			--no-default-browser-check \
+			--password-store=basic \
+			--user-data-dir="$PROFILE" \
+			--window-position=0,0 \
+			--window-size=1280,900 \
+			"--app=$URL"
+		;;
+	*)
+		exec chromium \
+			--no-sandbox \
+			--test-type \
+			--disable-dev-shm-usage \
+			--disable-gpu \
+			--no-first-run \
+			--no-default-browser-check \
+			--password-store=basic \
+			--user-data-dir="$PROFILE" \
+			--window-position=0,0 \
+			--window-size=1280,900 \
+			--new-window \
+			"$URL"
+		;;
+esac
