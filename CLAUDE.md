@@ -67,4 +67,4 @@ The rules of OfficeCloud apply here too: see `~/OfficeCloud/CLAUDE.md`. In parti
 The image implements interface version 1, with both sign in modes, its own browser and xpra display, its own home folder, and an agent limited to the application's files and OfficeBuild's build tools.
 It supplies Claude's friendly name, picture and model list, and keeps the person's chosen model in its home folder.
 The first version works on the first application, `default`.
-Next: OfficeAssistant's sessions and sign in page wired to this interface, publishing the first image, and the AI container entry in OfficeBootstrap's published configuration.
+OfficeAssistant's prompt area now uses this interface. Next is publishing the first image, and the AI container entry in OfficeBootstrap's published configuration.

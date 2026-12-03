@@ -25,6 +25,7 @@ async def test_status_asks_for_sign_in(make_settings, monkeypatch, live_server):
             assert answer["interface"] == "1"
             assert answer["provider"] == "claude"
             assert answer["name"] == "Claude"
+            assert answer["signInHint"] == "Add an Anthropic API key."
             assert answer["model"] == "claude-opus-5-5"
             assert answer["modelName"] == "Claude Opus 5.5"
             assert answer["authMode"] == "api_key"

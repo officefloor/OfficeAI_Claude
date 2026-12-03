@@ -31,6 +31,11 @@ WINDOW_PROGRAM = "/usr/local/bin/officeai-window"
 
 APPLICATION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
+SIGN_IN_HINTS = {
+    "account": "Sign in with your Claude account.",
+    "api_key": "Add an Anthropic API key.",
+}
+
 STATUS = {
     "interface": INTERFACE_VERSION,
     "provider": "claude",
@@ -64,6 +69,7 @@ class AppState:
         return {
             **STATUS,
             "name": self.settings.name,
+            "signInHint": SIGN_IN_HINTS.get(self.settings.auth_mode, ""),
             "image": AGENT_IMAGE,
             "model": self.model,
             "modelName": model_name(self.model),

@@ -162,4 +162,4 @@ The tests use a stand in agent, so they need no Anthropic account and no model. 
 
 The image implements interface version 1, with Claude through the Agent SDK, OfficeBuild's MCP tools, both sign in modes, its own browser and xpra display, and its own home folder. It supplies Claude's friendly name, picture and model list, and keeps the person's chosen model. The agent is limited to the application's files and OfficeBuild's build tools.
 
-Next: wiring OfficeAssistant's sessions and sign in page to this interface, then publishing the first image and adding it to OfficeBootstrap's published configuration.
+OfficeAssistant's prompt area now uses this interface. Next is publishing the first image and adding it to OfficeBootstrap's published configuration.
