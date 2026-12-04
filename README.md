@@ -88,7 +88,9 @@ The image implements interface version 1:
 
 The first version works on the first application, `default`, because OfficeBuild's MCP server runs in that folder.
 
-The API takes JSON requests. This stops another web site the AI's browser visits from sending a form to the API. The sign in pages are the only form posts, and they refuse a post from another web site.
+The API takes JSON requests, and refuses any request with an `Origin` header with `403`. OfficeAssistant calls from its server, so sends none. This stops a web site the AI's browser visits from driving the AI. The sign in pages are the only form posts, and they refuse a post from another web site.
+
+The API sends no words when something fails. An error is a status with no body: `400`, `403`, `404`, `409` when Claude is not signed in, or `415`. A turn that fails sends the `error` event with only a `reason`, such as `signed_out`, `busy` or `failed`. OfficeAssistant chooses every word the person sees. See "When a request fails" in the AI interface.
 The connected page offers Use a different API key, or Sign in again for the Claude account, so a stale sign in is not a dead end.
 
 ## Settings

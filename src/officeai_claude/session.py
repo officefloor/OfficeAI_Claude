@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import Protocol
 
 from .agent import ClaudeAgent
-from .auth import Auth, sign_in_message
+from .auth import Auth
 from .events import EventBus
 from .questions import QuestionRegistry
 from .settings import Settings
@@ -125,7 +125,9 @@ class Session:
                 if text is None:
                     return
                 if not self.auth.is_ready():
-                    self.events.emit("error", {"message": sign_in_message(self.auth)})
+                    # The interface refuses a message while signed out, so
+                    # this only happens when the sign in ends meanwhile.
+                    self.events.emit("error", {"reason": "signed_out"})
                     continue
                 try:
                     await self._ensure_agent()
@@ -138,10 +140,8 @@ class Session:
                     raise
                 except Exception as error:
                     LOGGER.warning("Claude could not run: %s", type(error).__name__)
-                    self.events.emit(
-                        "error",
-                        {"message": f"{self.settings.name} could not start. Check the sign in and try again."},
-                    )
+                    reason = "failed" if self.auth.is_ready() else "signed_out"
+                    self.events.emit("error", {"reason": reason})
                     await self._stop_agent()
         finally:
             await self._stop_agent()

@@ -101,7 +101,8 @@ class ClaudeAgent:
         self._receive_task: asyncio.Task[None] | None = None
         self._stopping = False
         self._awaiting_result = False
-        self._error_emitted = False
+        self._noted_reason: str | None = None
+        self._build_tools_failed = False
 
     async def start(self) -> None:
         """Starts Claude Code for this session."""
@@ -194,14 +195,14 @@ class ClaudeAgent:
             async for message in client.receive_messages():
                 self._handle(message)
             if not self._stopping and self._awaiting_result:
-                self._failed("Claude stopped before finishing. Try again.")
+                self._failed("failed")
         except asyncio.CancelledError:
             raise
         except Exception as error:
             if not self._stopping:
                 LOGGER.warning("Claude stopped: %s", type(error).__name__)
                 if self._awaiting_result:
-                    self._failed("Claude stopped before finishing. Try again.")
+                    self._failed("failed")
         finally:
             if not self._stopping:
                 self._client = None
@@ -210,9 +211,9 @@ class ClaudeAgent:
         """Turns a message from Claude into events for OfficeAssistant."""
 
         if isinstance(message, AssistantMessage):
-            if message.error:
-                self._emit_error(plain_error(message.error, self._settings.name))
-                self._error_emitted = True
+            if message.error and self._noted_reason is None:
+                # Kept until the turn ends, which sends exactly one done or error
+                self._noted_reason = error_reason(message.error)
             for block in message.content:
                 if isinstance(block, TextBlock):
                     if block.text.strip():
@@ -223,11 +224,10 @@ class ClaudeAgent:
         elif isinstance(message, ResultMessage):
             self._awaiting_result = False
             if message.is_error or message.subtype != "success":
-                if not self._error_emitted:
-                    self._emit_error(plain_result_error(message, self._settings.name))
+                self._emit_error(self._noted_reason or result_reason(message))
             else:
                 self._events.emit("done", {"text": message.result or ""})
-            self._error_emitted = False
+            self._noted_reason = None
             self._on_result()
 
         elif isinstance(message, SystemMessage):
@@ -246,17 +246,26 @@ class ClaudeAgent:
         for server in data.get("mcp_servers") or []:
             if server.get("name") == OFFICEBUILD_SERVER and server.get("status") in ("failed", "needs-auth"):
                 LOGGER.warning("OfficeBuild's MCP server is %s", server.get("status"))
+                self._build_tools_failed = True
 
-    def _failed(self, message: str) -> None:
-        """Ends the turn with a plain message."""
+    def _failed(self, reason: str) -> None:
+        """Ends the turn with one of the interface's reasons."""
 
         self._awaiting_result = False
-        self._error_emitted = False
-        self._emit_error(message)
+        self._noted_reason = None
+        self._emit_error(reason)
         self._on_result()
 
-    def _emit_error(self, message: str) -> None:
-        self._events.emit("error", {"message": message})
+    def _emit_error(self, reason: str) -> None:
+        """Tells OfficeAssistant why the turn failed, never in words.
+
+        A turn that fails for no clearer reason, after OfficeBuild's tools could
+        not be reached, failed because of those tools.
+        """
+
+        if reason == "failed" and self._build_tools_failed:
+            reason = "tools_unavailable"
+        self._events.emit("error", {"reason": reason})
 
     def _stderr(self, line: str) -> None:
         """Keeps Claude Code's own output out of the container log.
@@ -417,33 +426,32 @@ def describe_tool(tool_name: str, input_data: dict[str, Any]) -> str:
     return "Claude wants to use another tool. Allow this?"
 
 
-def plain_error(error: str, name: str) -> str:
-    """Turns Claude Code's error into plain words for the person."""
-
-    if error == "authentication_failed":
-        return f"{name} could not sign in. Open the sign in page and check the sign in."
-    if error == "billing_error":
-        return f"{name} could not be used because of a billing problem. Check the Anthropic account."
-    if error == "rate_limit":
-        return f"{name} is busy right now. Try again in a moment."
-    if error == "invalid_request":
-        return f"{name} could not understand the request. Try saying it in another way."
-    return f"{name} had a problem. Try again in a moment."
+ERROR_REASONS = {
+    "authentication_failed": "signed_out",
+    "billing_error": "billing",
+    "rate_limit": "busy",
+    "invalid_request": "not_understood",
+}
 
 
-def plain_result_error(message: ResultMessage, name: str) -> str:
-    """Turns the end of a failed turn into plain words."""
+def error_reason(error: str) -> str:
+    """The interface's reason for an error Claude Code reports."""
 
-    if message.api_error_status == 401:
-        return f"{name} could not sign in. Open the sign in page and check the sign in."
-    if message.api_error_status == 429:
-        return f"{name} is busy right now. Try again in a moment."
-    if (message.api_error_status is not None) and (message.api_error_status >= 500):
-        return f"{name} had a problem. Try again in a moment."
+    return ERROR_REASONS.get(error, "failed")
+
+
+def result_reason(message: ResultMessage) -> str:
+    """The interface's reason for the end of a failed turn."""
+
+    status = message.api_error_status
+    if status in (401, 403):
+        return "signed_out"
+    if status == 402:
+        return "billing"
+    if status in (429, 529):
+        return "busy"
     if message.subtype == "error_max_turns":
-        return f"{name} stopped because the change took many steps. Ask it to continue."
+        return "too_many_steps"
     if message.subtype == "error_max_budget_usd":
-        return f"{name} stopped because it reached its spending limit."
-    if message.subtype == "error_during_execution":
-        return f"{name} could not finish. Try again."
-    return f"{name} could not finish. Try again."
+        return "billing"
+    return "failed"

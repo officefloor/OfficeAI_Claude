@@ -15,6 +15,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .auth import Auth, verify_api_key
 from .events import format_event
@@ -127,12 +129,10 @@ class AppState:
         """Starts a new session."""
 
         if not APPLICATION.fullmatch(application):
-            raise HTTPException(status_code=400, detail="The application name is not valid.")
+            raise HTTPException(status_code=400)
         if application != "default":
-            raise HTTPException(
-                status_code=400,
-                detail="This first version works on your first application, default.",
-            )
+            # This first version works on the first application, default.
+            raise HTTPException(status_code=400)
         session = Session(
             session_id=uuid.uuid4().hex,
             application=application,
@@ -148,11 +148,15 @@ class AppState:
     def get_session(self, session_id: str) -> Session | None:
         return self.sessions.get(session_id)
 
-    async def delete_session(self, session_id: str) -> None:
+    async def delete_session(self, session_id: str) -> bool:
+        """Ends a session, answering whether there was one."""
+
         async with self._lock:
             session = self.sessions.pop(session_id, None)
-        if session is not None:
-            await session.delete()
+        if session is None:
+            return False
+        await session.delete()
+        return True
 
     async def close(self) -> None:
         """Ends every session, as the container is stopping."""
@@ -182,9 +186,12 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
 
     app = FastAPI(title="OfficeAssistant Claude", version=INTERFACE_VERSION, lifespan=lifespan)
     app.state.office = state
+    app.add_middleware(RefuseWebPages)
 
-    @app.exception_handler(HTTPException)
-    async def http_error(request: Request, error: HTTPException) -> JSONResponse:
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, error: StarletteHTTPException) -> Response:
+        if is_api(request.url.path):
+            return Response(status_code=error.status_code)
         return JSONResponse({"message": error.detail}, status_code=error.status_code)
 
     @app.get("/api/status")
@@ -201,7 +208,7 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
         body = await json_body(request)
         model = body.get("model") if isinstance(body, dict) else None
         if not isinstance(model, str) or model not in MODEL_IDS:
-            raise HTTPException(status_code=400, detail="That model is not available.")
+            raise HTTPException(status_code=400)
         await state.set_model(model)
         return Response(status_code=202)
 
@@ -210,7 +217,7 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
         body = await json_body(request)
         application = body.get("application", "default") if isinstance(body, dict) else "default"
         if not isinstance(application, str):
-            raise HTTPException(status_code=400, detail="The application must be named as text.")
+            raise HTTPException(status_code=400)
         session = await state.create_session(application)
         return JSONResponse({"id": session.id}, status_code=201)
 
@@ -220,7 +227,9 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
         body = await json_body(request)
         text = body.get("text") if isinstance(body, dict) else None
         if not isinstance(text, str) or not text.strip():
-            raise HTTPException(status_code=400, detail="There is nothing to send.")
+            raise HTTPException(status_code=400)
+        if not state.auth.is_ready():
+            raise HTTPException(status_code=409)
         await session.send(text)
         return Response(status_code=202)
 
@@ -264,14 +273,15 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
         question_id = body.get("id") if isinstance(body, dict) else None
         text = body.get("answer") if isinstance(body, dict) else None
         if not isinstance(question_id, str) or not isinstance(text, str) or not text.strip():
-            raise HTTPException(status_code=400, detail="An answer is needed.")
+            raise HTTPException(status_code=400)
         if not session.questions.answer(question_id, text):
-            raise HTTPException(status_code=404, detail="That question is no longer waiting for an answer.")
+            raise HTTPException(status_code=404)
         return Response(status_code=202)
 
     @app.delete("/api/sessions/{session_id}")
     async def delete_session(session_id: str) -> Response:
-        await state.delete_session(session_id)
+        if not await state.delete_session(session_id):
+            raise HTTPException(status_code=404)
         return Response(status_code=204)
 
     @app.get("/", response_class=HTMLResponse)
@@ -329,7 +339,7 @@ def create_app(settings: Settings | None = None, agent_factory: AgentFactory | N
 def session_or_404(state: AppState, session_id: str) -> Session:
     session = state.get_session(session_id)
     if session is None:
-        raise HTTPException(status_code=404, detail="There is no such session.")
+        raise HTTPException(status_code=404)
     return session
 
 
@@ -341,16 +351,40 @@ async def json_body(request: Request) -> Any:
     never grants.
     """
 
-    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if content_type != "application/json":
-        raise HTTPException(status_code=415, detail="The request must be JSON.")
     raw = await request.body()
     if not raw.strip():
         return {}
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type != "application/json":
+        raise HTTPException(status_code=415)
     try:
         return json.loads(raw)
     except ValueError:
-        raise HTTPException(status_code=400, detail="The request is not valid JSON.") from None
+        raise HTTPException(status_code=415) from None
+
+
+def is_api(path: str) -> bool:
+    """Whether a path is part of the agent interface."""
+
+    return path == "/api" or path.startswith("/api/")
+
+
+class RefuseWebPages:
+    """Refuses every API request a web page sends.
+
+    OfficeAssistant calls from its server, so sends no Origin header. A page
+    the AI's own browser visits always sends one, so cannot drive the AI.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and is_api(scope["path"]):
+            if any(name.lower() == b"origin" for name, _ in scope["headers"]):
+                await Response(status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def check_sign_in_origin(request: Request) -> None:

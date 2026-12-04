@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+from claude_agent_sdk import AssistantMessage, ResultMessage, SystemMessage, TextBlock, ToolUseBlock
 
 from officeai_claude.agent import (
     ClaudeAgent,
     describe_tool,
-    plain_error,
-    plain_result_error,
+    error_reason,
+    result_reason,
     tool_path,
 )
 from officeai_claude.auth import Auth
@@ -68,7 +68,19 @@ def test_turns_claude_output_into_events(make_settings):
     assert results == [True]
 
 
-def test_failed_turn_is_plain_words(make_settings):
+def failed_result(subtype: str = "error_during_execution", status: int | None = None) -> ResultMessage:
+    return ResultMessage(
+        subtype=subtype,
+        duration_ms=1,
+        duration_api_ms=1,
+        is_error=True,
+        num_turns=1,
+        session_id="session",
+        api_error_status=status,
+    )
+
+
+def test_failed_turn_is_a_reason(make_settings):
     settings = make_settings()
     agent, events, _, results = make_agent(settings)
 
@@ -86,7 +98,76 @@ def test_failed_turn_is_plain_words(make_settings):
 
     _, history = events.subscribe()
     assert [event.name for event in history] == ["error"]
-    assert "problem" in history[0].data["message"]
+    assert history[0].data == {"reason": "failed"}
+    assert results == [True]
+
+
+def test_claude_code_error_is_a_reason_once(make_settings):
+    settings = make_settings()
+    agent, events, _, results = make_agent(settings)
+
+    agent._handle(AssistantMessage(content=[], model="claude-opus-5-5", error="rate_limit"))
+    agent._handle(failed_result(status=429))
+
+    _, history = events.subscribe()
+    assert [(event.name, event.data) for event in history] == [("error", {"reason": "busy"})]
+    assert results == [True]
+
+
+def test_turn_ends_once_when_claude_code_recovers(make_settings):
+    settings = make_settings()
+    agent, events, _, results = make_agent(settings)
+
+    agent._handle(AssistantMessage(content=[], model="claude-opus-5-5", error="rate_limit"))
+    agent._handle(
+        ResultMessage(
+            subtype="success",
+            duration_ms=1,
+            duration_api_ms=1,
+            is_error=False,
+            num_turns=1,
+            session_id="session",
+            result="Done after waiting.",
+        )
+    )
+
+    _, history = events.subscribe()
+    assert [(event.name, event.data) for event in history] == [("done", {"text": "Done after waiting."})]
+    assert results == [True]
+
+
+def test_build_tools_unavailable_is_a_reason(make_settings):
+    settings = make_settings()
+    agent, events, _, _ = make_agent(settings)
+
+    agent._handle(
+        SystemMessage(
+            subtype="init",
+            data={"mcp_servers": [{"name": "officebuild", "status": "failed"}]},
+        )
+    )
+    agent._handle(failed_result())
+    agent._handle(failed_result(status=429))
+
+    _, history = events.subscribe()
+    assert [event.data for event in history] == [{"reason": "tools_unavailable"}, {"reason": "busy"}]
+
+
+@pytest.mark.anyio
+async def test_claude_stopping_is_a_reason(make_settings):
+    settings = make_settings()
+    agent, events, _, results = make_agent(settings)
+
+    class Stopped:
+        async def receive_messages(self):
+            return
+            yield
+
+    agent._awaiting_result = True
+    await agent._receive(Stopped())
+
+    _, history = events.subscribe()
+    assert [event.data for event in history] == [{"reason": "failed"}]
     assert results == [True]
 
 
@@ -200,27 +281,26 @@ def test_describes_tools_in_plain_words():
     assert tool_path("Read", {"file_path": "/a"}) == "/a"
     assert tool_path("Glob", {}) is None
     assert tool_path("Build", {}) is None
-    assert "busy" in plain_error("rate_limit", "Claude")
 
 
-def test_result_errors_are_plain_words():
-    unauthorised = ResultMessage(
-        subtype="error_during_execution",
-        duration_ms=1,
-        duration_api_ms=1,
-        is_error=True,
-        num_turns=1,
-        session_id="session",
-        api_error_status=401,
-    )
-    too_many = ResultMessage(
-        subtype="error_max_turns",
-        duration_ms=1,
-        duration_api_ms=1,
-        is_error=True,
-        num_turns=1,
-        session_id="session",
-    )
+def test_claude_code_errors_are_reasons():
+    assert error_reason("authentication_failed") == "signed_out"
+    assert error_reason("billing_error") == "billing"
+    assert error_reason("rate_limit") == "busy"
+    assert error_reason("invalid_request") == "not_understood"
+    assert error_reason("server_error") == "failed"
+    assert error_reason("unknown") == "failed"
+    assert error_reason("something new") == "failed"
 
-    assert "sign in" in plain_result_error(unauthorised, "Claude")
-    assert "many steps" in plain_result_error(too_many, "Claude")
+
+def test_result_errors_are_reasons():
+    assert result_reason(failed_result(status=401)) == "signed_out"
+    assert result_reason(failed_result(status=403)) == "signed_out"
+    assert result_reason(failed_result(status=402)) == "billing"
+    assert result_reason(failed_result(status=429)) == "busy"
+    assert result_reason(failed_result(status=529)) == "busy"
+    assert result_reason(failed_result(status=500)) == "failed"
+    assert result_reason(failed_result("error_max_turns")) == "too_many_steps"
+    assert result_reason(failed_result("error_max_budget_usd")) == "billing"
+    assert result_reason(failed_result("error_during_execution")) == "failed"
+    assert result_reason(failed_result("something_new")) == "failed"

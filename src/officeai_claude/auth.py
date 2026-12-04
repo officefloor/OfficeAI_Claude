@@ -62,14 +62,6 @@ class Auth:
         return environment
 
 
-def sign_in_message(auth: Auth) -> str:
-    """Plain words telling the person how to sign in."""
-
-    if auth.mode == "account":
-        return "Claude is not signed in. Open the sign in page and sign in with your Claude account."
-    return "Claude is not signed in. Open the sign in page and add an Anthropic API key."
-
-
 async def verify_api_key(key: str) -> str:
     """Checks an API key with Anthropic.
 

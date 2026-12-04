@@ -33,6 +33,25 @@ class FakeAgent:
         return None
 
 
+class BrokenAgent:
+    """Cannot start, as when Claude Code does not run."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    async def start(self) -> None:
+        raise RuntimeError("Claude Code did not start")
+
+    async def send(self, text: str) -> None:
+        return None
+
+    async def set_model(self, model: str) -> None:
+        return None
+
+    async def stop(self) -> None:
+        return None
+
+
 class QuestionAgent:
     """Asks one question, then finishes with the answer."""
 

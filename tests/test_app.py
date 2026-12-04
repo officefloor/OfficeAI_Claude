@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from httpx import AsyncClient
 
 from officeai_claude.app import create_app
+from officeai_claude.session import Session
 from officeai_claude.settings import read_model, save_api_key
-from support import FakeAgent, QuestionAgent, event_stream, next_event
+from support import BrokenAgent, FakeAgent, QuestionAgent, event_stream, next_event
 
 
 def client(url: str) -> AsyncClient:
@@ -215,10 +218,48 @@ async def test_answers_a_question(make_settings, monkeypatch, live_server):
 
 
 @pytest.mark.anyio
-async def test_message_without_sign_in_is_an_error(make_settings, monkeypatch, live_server):
+async def test_message_without_sign_in_is_refused(make_settings, monkeypatch, live_server):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     settings = make_settings()
     app = create_app(settings, agent_factory=FakeAgent)
+    with live_server(app) as url:
+        async with client(url) as http:
+            created = await http.post("/api/sessions", json={"application": "default"})
+            assert created.status_code == 201
+            session_id = created.json()["id"]
+            sent = await http.post(f"/api/sessions/{session_id}/messages", json={"text": "hello"})
+            assert sent.status_code == 409
+            assert sent.content == b""
+            deleted = await http.delete(f"/api/sessions/{session_id}")
+            assert deleted.status_code == 204
+            again = await http.delete(f"/api/sessions/{session_id}")
+            assert again.status_code == 404
+            assert again.content == b""
+
+
+@pytest.mark.anyio
+async def test_sign_in_ending_during_a_session_is_a_reason(make_settings, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    settings = make_settings()
+    app = create_app(settings, agent_factory=FakeAgent)
+    state = app.state.office
+    session = Session("session", "default", settings, state.auth, FakeAgent)
+    await session.start()
+    try:
+        listener, _ = session.events.subscribe()
+        await session.send("hello")
+        event = await asyncio.wait_for(listener.get(), 3)
+        assert (event.name, event.data) == ("error", {"reason": "signed_out"})
+    finally:
+        await session.delete()
+
+
+@pytest.mark.anyio
+async def test_claude_not_starting_is_a_reason(make_settings, monkeypatch, live_server):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    settings = make_settings()
+    save_api_key(settings, "sk-ant-test-key")
+    app = create_app(settings, agent_factory=BrokenAgent)
     with live_server(app) as url:
         async with client(url) as http:
             created = await http.post("/api/sessions", json={"application": "default"})
@@ -229,7 +270,7 @@ async def test_message_without_sign_in_is_an_error(make_settings, monkeypatch, l
                 error = await next_event(stream, "error")
             finally:
                 await stream.aclose()
-            assert "not signed in" in error["message"]
+            assert error == {"reason": "failed"}
 
 
 @pytest.mark.anyio
@@ -291,6 +332,65 @@ async def test_api_requires_json(make_settings, monkeypatch, live_server):
                 headers={"content-type": "text/plain"},
             )
             assert response.status_code == 415
+            assert response.content == b""
+            malformed = await http.post(
+                "/api/sessions",
+                content="{not json",
+                headers={"content-type": "application/json"},
+            )
+            # JSON that cannot be read is not JSON
+            assert malformed.status_code == 415
+            assert malformed.content == b""
+
+
+@pytest.mark.anyio
+async def test_api_errors_have_no_body(make_settings, monkeypatch, live_server):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    settings = make_settings()
+    save_api_key(settings, "sk-ant-test-key")
+    app = create_app(settings, agent_factory=FakeAgent)
+    with live_server(app) as url:
+        async with client(url) as http:
+            created = await http.post("/api/sessions", json={"application": "default"})
+            session_id = created.json()["id"]
+            answers = [
+                await http.post("/api/sessions/unknown/messages", json={"text": "hello"}),
+                await http.get("/api/sessions/unknown/events"),
+                await http.post(f"/api/sessions/{session_id}/messages", json={"text": " "}),
+                await http.post(f"/api/sessions/{session_id}/answers", json={"id": "x"}),
+                await http.post(f"/api/sessions/{session_id}/answers", json={"id": "x", "answer": "Blue"}),
+                await http.post("/api/sessions", json={"application": "../bad"}),
+                await http.post("/api/model", json={"model": "not-a-model"}),
+            ]
+            assert [answer.status_code for answer in answers] == [404, 404, 400, 400, 404, 400, 400]
+            assert all(answer.content == b"" for answer in answers)
+
+
+@pytest.mark.anyio
+async def test_api_refuses_web_pages(make_settings, monkeypatch, live_server):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    settings = make_settings()
+    save_api_key(settings, "sk-ant-test-key")
+    app = create_app(settings, agent_factory=FakeAgent)
+    origin = {"origin": "http://127.0.0.1:8080"}
+    with live_server(app) as url:
+        async with client(url) as http:
+            created = await http.post("/api/sessions", json={"application": "default"})
+            session_id = created.json()["id"]
+            answers = [
+                await http.get("/api/status", headers=origin),
+                await http.post("/api/signin", headers=origin),
+                await http.post("/api/model", json={"model": "claude-sonnet-5-5"}, headers=origin),
+                await http.post("/api/sessions", json={"application": "default"}, headers=origin),
+                await http.post(f"/api/sessions/{session_id}/messages", json={"text": "hello"}, headers=origin),
+                await http.get(f"/api/sessions/{session_id}/events", headers=origin),
+                await http.post(f"/api/sessions/{session_id}/answers", json={"id": "x", "answer": "y"}, headers=origin),
+                await http.delete(f"/api/sessions/{session_id}", headers=origin),
+            ]
+            assert [answer.status_code for answer in answers] == [403] * 8
+            assert all(answer.content == b"" for answer in answers)
+            assert session_id in app.state.office.sessions
+            assert (await http.get("/api/status")).status_code == 200
 
 
 @pytest.mark.anyio
@@ -353,4 +453,4 @@ async def test_other_applications_are_not_yet_available(make_settings, monkeypat
         async with client(url) as http:
             response = await http.post("/api/sessions", json={"application": "other"})
             assert response.status_code == 400
-            assert "first application" in response.json()["message"]
+            assert response.content == b""

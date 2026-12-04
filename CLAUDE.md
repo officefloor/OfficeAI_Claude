@@ -33,7 +33,8 @@ This image has no MCP server of its own.
 * `/work` is mounted from `~/.officefloor/dev`, shared with OfficeAssistant. It holds the applications.
 * The agent has only the file tools, OfficeBuild's MCP tools and `AskUserQuestion`. It has no shell, web or subagent tools. Deploy, destroy and add users are denied. It may read and change only the application's own folder.
 * A pre-tool check resolves every file path, so a link cannot leave the application. Common secret files, such as `.env`, keys and credentials, are refused.
-* The API takes JSON requests, and the sign in posts check where they came from, so another web site the AI's browser visits cannot call them.
+* The API takes JSON requests and refuses any request with an `Origin` header, and the sign in posts check where they came from, so another web site the AI's browser visits cannot call them.
+* The API never sends words. An error is a bare status, and a failed turn is an `error` event with one of the interface's fixed reasons. Claude Code's errors map to those reasons in `agent.py`. A failure that fits none is `failed`.
 
 ## Signing in
 
