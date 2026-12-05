@@ -445,12 +445,15 @@ async def test_account_can_sign_in_again(make_settings, live_server):
 
 
 @pytest.mark.anyio
-async def test_other_applications_are_not_yet_available(make_settings, monkeypatch, live_server):
+async def test_works_in_the_application_named(make_settings, monkeypatch, live_server):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     settings = make_settings()
     app = create_app(settings)
     with live_server(app) as url:
         async with client(url) as http:
-            response = await http.post("/api/sessions", json={"application": "other"})
-            assert response.status_code == 400
-            assert response.content == b""
+            created = await http.post("/api/sessions", json={"application": "cake-orders"})
+            assert created.status_code == 201
+            assert (settings.work / "cake-orders").is_dir()
+            refused = await http.post("/api/sessions", json={"application": "../other"})
+            assert refused.status_code == 400
+            assert refused.content == b""
