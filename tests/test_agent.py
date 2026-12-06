@@ -35,6 +35,21 @@ def make_agent(settings):
     return agent, events, questions, results
 
 
+def test_gives_the_guide_as_the_session_starts(make_settings):
+    settings = make_settings()
+    agent, _, _, _ = make_agent(settings)
+    folder = settings.work / "default"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    # Without a guide, nothing is said of one
+    assert "<guide>" not in agent._options().system_prompt["append"]
+
+    (folder / "AGENTS.md").write_text("# Guide\n\nAsk the questions before building.\n")
+    prompt = agent._options().system_prompt["append"]
+    assert "Ask the questions before building." in prompt
+    assert "There is no need to read it again." in prompt
+
+
 def test_turns_claude_output_into_events(make_settings):
     settings = make_settings()
     agent, events, _, results = make_agent(settings)

@@ -27,6 +27,8 @@ A check on every file tool resolves the path first. A link inside the applicatio
 
 The MCP server is OfficeBuild's, in OfficeAssistant's container. This image has no MCP server of its own.
 
+The application's guide, `AGENTS.md` at its root, is read once as each session starts, and given to Claude with its instructions for the whole session. So it is never read again in it. OfficeAssistant starts a new session for each stage of a change, whose guide differs.
+
 ## The person's folders
 
 | Folder on the computer | In the container | Holds |

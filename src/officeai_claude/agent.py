@@ -56,10 +56,27 @@ DISALLOWED_TOOLS = [
 ]
 
 
-def build_system_prompt(settings: Settings, application: str, folder: Path) -> str:
-    """What the agent is told about its work."""
+GUIDE_FILE = "AGENTS.md"
+MAX_GUIDE_BYTES = 64 * 1024
 
-    return f"""You are {settings.name}, the AI in OfficeAssistant. You help a small business owner, who may not be technical, build and improve their online presence.
+
+def read_guide(folder: Path) -> str | None:
+    """The application's guide, AGENTS.md at its root, or None when it has none."""
+
+    try:
+        with (folder / GUIDE_FILE).open("rb") as file:
+            data = file.read(MAX_GUIDE_BYTES + 1)
+    except OSError:
+        return None
+    text = data[:MAX_GUIDE_BYTES].decode("utf-8", "replace").strip()
+    return text or None
+
+
+def build_system_prompt(settings: Settings, application: str, folder: Path, guide: str | None = None) -> str:
+    """What the agent is told about its work, with the application's guide as
+    the conversation started, so it is never read again in it."""
+
+    prompt = f"""You are {settings.name}, the AI in OfficeAssistant. You help a small business owner, who may not be technical, build and improve their online presence.
 
 You work on the application "{application}", in the folder {folder}. Read and change the application only there.
 
@@ -69,12 +86,21 @@ Never deploy, remove or publish the application, and never add its users. The pe
 
 Never ask the person for a password or a secret. OfficeBuild shows its own page when it needs one. Never read or change .env files, or files that hold passwords or keys.
 
-When a choice matters, ask the person with AskUserQuestion. Give short, plain options. Do not decide for them.
+When a choice between a few options matters, ask the person with AskUserQuestion. Give short, plain options. Do not decide for them. Ask an open question, such as the questions of a change, in your answer, and wait for the reply.
 
-Before you say a change is finished, run mcp__officebuild__check and tell the person what happened.
+Once you have changed the application, run mcp__officebuild__check before you say the change is finished, and tell the person what happened.
 
 Use short, plain sentences. Say what you did and what the person can do next. Do not mention Claude Code, the agent SDK, MCP, tool names or other technical details. Do not say you are an AI model. You are Claude, helping with their business.
 """
+    if guide:
+        prompt += f"""
+The application's guide, {GUIDE_FILE} at its root, follows, as it was when this conversation started. Follow it. It says how to work at each stage of a change, such as asking its questions before anything is built. There is no need to read it again.
+
+<guide>
+{guide}
+</guide>
+"""
+    return prompt
 
 
 class ClaudeAgent:
@@ -168,7 +194,8 @@ class ClaudeAgent:
     def _options(self) -> ClaudeAgentOptions:
         """Options for Claude Code, keeping it inside the application."""
 
-        prompt = build_system_prompt(self._settings, self._application, self._folder)
+        # Read once, as the session starts, and kept for its whole conversation
+        prompt = build_system_prompt(self._settings, self._application, self._folder, read_guide(self._folder))
         return ClaudeAgentOptions(
             cwd=str(self._folder),
             model=self._settings.model,
