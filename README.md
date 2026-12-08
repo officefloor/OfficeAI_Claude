@@ -100,6 +100,7 @@ The connected page offers Use a different API key, or Sign in again for the Clau
 | Setting | Meaning |
 | --- | --- |
 | `OFFICEBUILD_MCP_URL` | OfficeBuild's MCP server, such as `http://officeassistant:7879/mcp` |
+| `OFFICEASSISTANT_MCP_URL` | OfficeAssistant's own MCP server, with the web window, such as `http://officeassistant:7880/mcp`. Without it, the AI has no web window |
 | `OFFICEASSISTANT_WORK` | The work folder, `/work` |
 | `OFFICEASSISTANT_AI_NAME` | The name the person sees, `Claude` |
 | `OFFICEAI_SIGN_IN` | `api_key` for production, `account` for development |

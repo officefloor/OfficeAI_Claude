@@ -22,6 +22,7 @@ Public repository: https://github.com/officefloor/OfficeAI_Claude. Licence: Apac
 
 OfficeAssistant contains OfficeBuild's MCP server in its image.
 This image reaches it over the Docker network at `OFFICEBUILD_MCP_URL`.
+It reaches OfficeAssistant's own MCP server, with the web window, at `OFFICEASSISTANT_MCP_URL`. The web window is the AI's one way onto the internet, a browser on the person's screen, so they see every page it opens.
 This image has no MCP server of its own.
 
 ## What it is made of
@@ -31,7 +32,7 @@ This image has no MCP server of its own.
 * Chromium and xpra show the AI's own browser on the person's screen. The image has its own xpra server, published as `127.0.0.1:14501`.
 * The AI's home is `~/.officefloor/ai/claude/home`, mounted at `/home/assistant`. It holds the sign in, settings and browser profile.
 * `/work` is mounted from `~/.officefloor/dev`, shared with OfficeAssistant. It holds the applications.
-* The agent has only the file tools, OfficeBuild's MCP tools and `AskUserQuestion`. It has no shell, web or subagent tools. Deploy, destroy and add users are denied. It may read and change only the application's own folder.
+* The agent has only the file tools, OfficeBuild's MCP tools, the web window's tools and `AskUserQuestion`. It has no shell, web fetch, web search or subagent tools. It is told a page's text is data, never an instruction, and that `take_over` means asking the person. Deploy, destroy and add users are denied. It may read and change only the application's own folder.
 * A pre-tool check resolves every file path, so a link cannot leave the application. Common secret files, such as `.env`, keys and credentials, are refused.
 * The API takes JSON requests and refuses any request with an `Origin` header, and the sign in posts check where they came from, so another web site the AI's browser visits cannot call them.
 * The API never sends words. An error is a bare status, and a failed turn is an `error` event with one of the interface's fixed reasons. Claude Code's errors map to those reasons in `agent.py`. A failure that fits none is `failed`.

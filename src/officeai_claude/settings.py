@@ -80,6 +80,8 @@ class Settings:
     model: str
     effort: str
     auth_mode: str
+    # OfficeAssistant's own MCP server, with the web window, or None when not given
+    web_mcp_url: str | None = None
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -99,6 +101,7 @@ class Settings:
             model=os.environ.get("OFFICEAI_MODEL", DEFAULT_MODEL),
             effort=effort,
             auth_mode=auth_mode,
+            web_mcp_url=os.environ.get("OFFICEASSISTANT_MCP_URL", "").strip() or None,
         )
 
     @property
