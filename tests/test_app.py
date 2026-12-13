@@ -33,7 +33,7 @@ async def test_status_asks_for_sign_in(make_settings, monkeypatch, live_server):
             assert answer["modelName"] == "Claude Opus 5.5"
             assert answer["authMode"] == "api_key"
             assert answer["ready"] is False
-            assert answer["image"].startswith("data:image/svg+xml;base64,")
+            assert "image" not in answer
             assert any(model["id"] == "claude-sonnet-5-5" for model in answer["models"])
             page = await http.get("/signin")
             assert "API key" in page.text

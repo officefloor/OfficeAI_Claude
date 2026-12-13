@@ -50,11 +50,11 @@ The image has Chromium and xpra, the same as OfficeAssistant. The person's own s
 The browser profile is in the AI's home folder, so sign ins to Claude and to services survive a new image.
 
 No AI window opens by itself.
-OfficeAssistant shows Claude's name and picture, and whether Claude is logged in.
+OfficeAssistant shows its own AI Agent name and icon, "Powered by Claude", and whether Claude is logged in.
 Its single sign in button calls `POST /api/signin`.
 This image then opens its login browser: Anthropic's account page, or the API key page.
 OfficeAssistant never opens or proxies the sign in page, and never handles the credentials.
-When signed in, Claude's picture sits in OfficeAssistant's top bar. Clicking it shows the model, and lets the person choose another model.
+When signed in, the AI Agent icon sits in OfficeAssistant's top bar. Clicking it shows the model, and lets the person choose another model.
 The choice is kept in Claude's home folder, so it survives a new image.
 
 ## Signing in to Claude
@@ -79,7 +79,7 @@ The image implements interface version 1:
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /api/status` | Whether Claude is ready, with its name, picture, model list and sign in mode |
+| `GET /api/status` | Whether Claude is ready, with its name, model list and sign in mode |
 | `POST /api/signin` | Starts the sign in in Claude's own browser |
 | `POST /api/model` | Changes the model, for new and running sessions |
 | `POST /api/sessions` | Starts a session |
@@ -167,6 +167,6 @@ The tests use a stand in agent, so they need no Anthropic account and no model. 
 
 ## Status
 
-The image implements interface version 1, with Claude through the Agent SDK, OfficeBuild's MCP tools, both sign in modes, its own browser and xpra display, and its own home folder. It supplies Claude's friendly name, picture and model list, and keeps the person's chosen model. The agent is limited to the application's files and OfficeBuild's build tools.
+The image implements interface version 1, with Claude through the Agent SDK, OfficeBuild's MCP tools, both sign in modes, its own browser and xpra display, and its own home folder. It supplies Claude's friendly name and model list, and keeps the person's chosen model. The agent is limited to the application's files and OfficeBuild's build tools.
 
 OfficeAssistant's prompt area now uses this interface. Next is publishing the first image and adding it to OfficeBootstrap's published configuration.

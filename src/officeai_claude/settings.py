@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import tempfile
@@ -55,19 +54,6 @@ UNSET_ALWAYS = (
     "ANTHROPIC_SMALL_FAST_MODEL",
     "CLAUDE_CONFIG_DIR",
 )
-
-# The image shown for the agent. It is part of the agent interface, so
-# OfficeAssistant shows the provider's own image and name.
-AGENT_IMAGE = "data:image/svg+xml;base64," + base64.b64encode(
-    (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-        '<rect width="64" height="64" rx="16" fill="#d97757"/>'
-        '<path d="M32 11v42M11 32h42M17 17l30 30M47 17L17 47" '
-        'stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
-        "</svg>"
-    ).encode("utf-8")
-).decode("ascii")
-
 
 @dataclass(frozen=True)
 class Settings:

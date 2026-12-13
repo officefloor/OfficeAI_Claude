@@ -23,7 +23,7 @@ from .events import format_event
 from .login import AccountLogin, LoginState
 from .redact import register_secret
 from .session import AgentFactory, Session
-from .settings import AGENT_IMAGE, MODEL_IDS, MODELS, Settings, model_name, read_model, save_api_key, save_model
+from .settings import MODEL_IDS, MODELS, Settings, model_name, read_model, save_api_key, save_model
 
 LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +60,8 @@ class AppState:
     def status(self) -> dict[str, Any]:
         """Answers the status endpoint.
 
-        OfficeAssistant shows the agent's name and image. The model is only
+        OfficeAssistant credits the agent's name as "Powered by Claude" under
+        its own name and icon, so no picture is sent. The model is only
         shown when the person opens the AI's setting. OfficeAssistant does not
         open the sign in page, as the AI manages its own sign in.
         """
@@ -72,7 +73,6 @@ class AppState:
             **STATUS,
             "name": self.settings.name,
             "signInHint": SIGN_IN_HINTS.get(self.settings.auth_mode, ""),
-            "image": AGENT_IMAGE,
             "model": self.model,
             "modelName": model_name(self.model),
             "models": models,
