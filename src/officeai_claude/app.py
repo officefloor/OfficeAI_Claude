@@ -396,11 +396,11 @@ def check_sign_in_origin(request: Request) -> None:
         return
     host = urlsplit(origin).hostname
     if host not in ("127.0.0.1", "localhost", "officeassistant-ai", "officeassistant"):
-        raise HTTPException(status_code=403, detail="The sign in must come from OfficeAssistant.")
+        raise HTTPException(status_code=403, detail="The sign in must come from Office Assistant.")
 
 
 def connected_page(settings: Settings) -> str:
-    body = f"<p>{escape(settings.name)} is connected.</p><p>You can close this window and return to OfficeAssistant.</p>"
+    body = f"<p>{escape(settings.name)} is connected.</p><p>You can close this window and return to Office Assistant.</p>"
     if settings.auth_mode == "api_key":
         body += '<p><a href="/signin?change=1">Use a different API key</a></p>'
     else:
@@ -435,7 +435,7 @@ def account_page(settings: Settings, state: LoginState) -> str:
     if state.status == "failed":
         return page(f"Connect {settings.name}", f"<p>{escape(state.message)}</p>{sign_in_button()}")
     body = (
-        f"<p>OfficeAssistant uses {escape(settings.name)}, from Anthropic.</p>"
+        f"<p>Office Assistant uses {escape(settings.name)}, from Anthropic.</p>"
         "<p>Sign in with your Claude account. A browser window opens on your screen for you to sign in.</p>"
         f"{sign_in_button()}"
     )
@@ -453,7 +453,7 @@ def api_key_page(settings: Settings, error: str | None) -> str:
     if error in messages:
         notice = f'<p class="notice">{messages[error]}</p>'
     body = (
-        f"<p>OfficeAssistant uses {escape(settings.name)}, from Anthropic.</p>"
+        f"<p>Office Assistant uses {escape(settings.name)}, from Anthropic.</p>"
         "<p>Add an Anthropic API key. Create one at "
         '<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">'
         "console.anthropic.com</a>.</p>"
@@ -478,7 +478,7 @@ def page(title: str, body: str, refresh: bool = False) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {meta}
-<title>{escape(title)} · OfficeAssistant</title>
+<title>{escape(title)} · Office Assistant</title>
 <style>
 :root {{ color-scheme: light dark; }}
 body {{ font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; }}
