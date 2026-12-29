@@ -41,7 +41,7 @@ This image has no MCP server of its own.
 
 * `api_key` is the production mode. OfficeAssistant's Sign in button opens the API key page in the AI's browser. The person pastes an Anthropic API key. The key is kept in the AI home with permissions `600`, never shown to the model and never logged.
 * `account` is the development mode. OfficeAssistant's Sign in button starts Claude Code's account sign in. The AI's browser opens Anthropic's page. The sign in is kept by Claude Code in the AI home.
-* OfficeAssistant shows its own AI Agent name and icon, "Powered by Claude", and the sign in state, with one sign in button. The button calls `POST /api/signin`, and this image opens its login browser. No window opens before that. OfficeAssistant never opens or proxies the sign in page, and never handles the credentials.
+* OfficeAssistant shows its own AI Agent name and icon, "Using Claude", and the sign in state, with one sign in button. The button calls `POST /api/signin`, and this image opens its login browser. No window opens before that. OfficeAssistant never opens or proxies the sign in page, and never handles the credentials.
 * The model is not shown on OfficeAssistant's main page. When signed in, the AI Agent icon sits in the top bar. Clicking it shows the model and lets the person choose another, through `POST /api/model`. This image keeps the choice in the AI home.
 * Anthropic does not allow third party products to offer claude.ai login or rate limits without prior approval. The account mode is for development until approval is given. Production uses the API key mode.
 

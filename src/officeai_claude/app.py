@@ -60,7 +60,7 @@ class AppState:
     def status(self) -> dict[str, Any]:
         """Answers the status endpoint.
 
-        OfficeAssistant credits the agent's name as "Powered by Claude" under
+        OfficeAssistant credits the agent's name as "Using Claude" under
         its own name and icon, so no picture is sent. The model is only
         shown when the person opens the AI's setting. OfficeAssistant does not
         open the sign in page, as the AI manages its own sign in.

@@ -57,7 +57,7 @@ The image has Chromium and xpra, the same as OfficeAssistant. The person's own s
 The browser profile is in the AI's home folder, so sign ins to Claude and to services survive a new image.
 
 No AI window opens by itself.
-OfficeAssistant shows its own AI Agent name and icon, "Powered by Claude", and whether Claude is logged in.
+OfficeAssistant shows its own AI Agent name and icon, "Using Claude", and whether Claude is logged in.
 Its single sign in button calls `POST /api/signin`.
 This image then opens its login browser: Anthropic's account page, or the API key page.
 OfficeAssistant never opens or proxies the sign in page, and never handles the credentials.
